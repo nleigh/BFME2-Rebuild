@@ -152,8 +152,11 @@ jobs:
 
       - name: Publish report to refs/precheck/<branch> on this fork
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          : "${GH_TOKEN:?GITHUB_TOKEN secret missing}"
           SAFE_REF="refs/precheck/${GITHUB_REF_NAME}"
           TMP_REPO=$(mktemp -d)
           git -C "$TMP_REPO" init -q
@@ -172,8 +175,14 @@ jobs:
           # The temp repo has no credential config of its own (checkout keeps the token in the
           # workspace repo's local config), so authenticate the push explicitly with the job's
           # GITHUB_TOKEN (contents: write) instead of letting git prompt for a username.
-          git -C "$TMP_REPO" -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" \
+          git -C "$TMP_REPO" -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
             push --force "$AUTH_URL" "HEAD:${SAFE_REF}"
+
+      - name: Print verdict report (always, so the log carries it even if the ref push fails)
+        if: always()
+        shell: bash
+        run: |
+          cat /tmp/fork-precheck/report.md 2>/dev/null || echo "(no report.md)"
 
       - name: Reflect pre-check verdict in workflow status
         shell: bash
