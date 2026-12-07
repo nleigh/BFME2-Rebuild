@@ -43,6 +43,15 @@ jobs:
             git remote set-url upstream https://github.com/Open-BFME/BFME2-Rebuild.git
           git fetch --quiet upstream main
 
+      - name: Sync local main for the ledger check
+        shell: bash
+        run: |
+          set -euo pipefail
+          # precheck.py's check_local_main requires a local main whose config/ ledger matches the
+          # base; a fresh checkout has no local main. Point it at the fetched upstream tip — the
+          # same remedy the precheck error prescribes ("git branch -f main <upstream main>").
+          git branch -f main upstream/main
+
       - name: Cache verified VC++ 7.1 toolchain
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -153,7 +162,11 @@ jobs:
           git -C "$TMP_REPO" add -A
           git -C "$TMP_REPO" commit -q -m "precheck: ${GITHUB_REF_NAME} @ ${GITHUB_SHA:0:12}"
           AUTH_URL=$(git remote get-url origin)
-          git -C "$TMP_REPO" push --force "$AUTH_URL" "HEAD:${SAFE_REF}"
+          # The temp repo has no credential config of its own (checkout keeps the token in the
+          # workspace repo's local config), so authenticate the push explicitly with the job's
+          # GITHUB_TOKEN (contents: write) instead of letting git prompt for a username.
+          git -C "$TMP_REPO" -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)" \
+            push --force "$AUTH_URL" "HEAD:${SAFE_REF}"
 
       - name: Reflect pre-check verdict in workflow status
         shell: bash
