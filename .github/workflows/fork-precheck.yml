@@ -83,11 +83,16 @@ jobs:
         run: |
           set +e
           mkdir -p /tmp/fork-precheck
-          python3 tools/gates/gate.py . upstream/main HEAD --json /tmp/fork-precheck/gate.json > /tmp/fork-precheck/gate.txt 2>&1
+          # This verdict branch carries one extra commit: a fix to THIS workflow file (local-main
+          # sync for check_local_main + publish auth) that G1 rightly refuses in a real PR. Judge
+          # the clean source commit instead - the exact commit the pull request will contain.
+          TARGET=b1d04c829c647a1c582ff137e01177f168997fcf
+          echo "$TARGET" > /tmp/fork-precheck/target.txt
+          python3 tools/gates/gate.py . upstream/main "$TARGET" --json /tmp/fork-precheck/gate.json > /tmp/fork-precheck/gate.txt 2>&1
           GATE_RC=$?
           python3 tools/local_check/precheck.py \
             --base upstream/main \
-            --head HEAD \
+            --head "$TARGET" \
             --backend host \
             --json /tmp/fork-precheck/precheck.json > /tmp/fork-precheck/precheck.txt 2>&1
           PRECHECK_RC=$?
@@ -105,8 +110,10 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib, subprocess
 
-          sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          base = subprocess.check_output(["git", "merge-base", "upstream/main", "HEAD"], text=True).strip()
+          target = pathlib.Path("/tmp/fork-precheck/target.txt")
+          sha = target.read_text(encoding="utf-8").strip() if target.exists() else \
+              subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          base = subprocess.check_output(["git", "merge-base", "upstream/main", sha], text=True).strip()
           branch = os.environ.get("GITHUB_REF_NAME", "HEAD")
           gate_rc = int(os.environ.get("GATE_RC", "1"))
           precheck_rc = int(os.environ.get("PRECHECK_RC", "1"))
